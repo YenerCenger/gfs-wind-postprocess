@@ -21,17 +21,26 @@ Data is **not** stored in this repository; it is downloaded by a script (see bel
 
 Time-based split: train before 2025-11-01, test from 2025-11-01 to 2026-11-02 (one full year, every season). Inputs are only forecast values and time features. Observed values are never used as inputs, to avoid leakage. Metric: mean absolute error (MAE) of wind speed in knots, lower is better.
 
-| Model | Test MAE (kn) |
-|---|---|
-| Raw GFS | 4.41 |
-| Constant bias correction | 3.80 |
-| Monthly bias correction | 3.65 |
-| Linear regression + hand-made features (hour, month, wind direction u/v, gust, northerly flag) | 2.90 |
-| Gradient boosting (`HistGradientBoostingRegressor`, 125 trees) | **2.42** |
-| MLP, PyTorch (2×64, mean of 3 seeds) | 2.46 |
-| LSTM over the previous 12 GFS hours (mean of 3 seeds) | **2.41** |
+| Model | MAE, all hours | MAE, observed ≥ 15 kn |
+|---|---|---|
+| Raw GFS | 4.41 | 8.73 |
+| Constant bias correction | 3.80 | 5.43 |
+| Monthly bias correction | 3.65 | 5.16 |
+| Linear regression + hand-made features (hour, month, wind direction u/v, gust, northerly flag) | 2.90 | 4.04 |
+| Gradient boosting (`HistGradientBoostingRegressor`, 125 trees), target hour only | 2.42 | 2.88 |
+| Gradient boosting + previous 11 GFS hours | **2.33** | 2.69 |
+| MLP, PyTorch (2×64), target hour only | 2.46 | 2.75 |
+| LSTM, target hour only | 2.44 | 2.86 |
+| LSTM over 12 GFS hours | 2.41 | **2.62** |
 
-Gradient boosting and the LSTM are effectively tied; the gap is within seed-to-seed noise.
+Neural network rows are the mean of 3 seeds. The test set has 8,804 hours, 1,844 of them with observed wind of 15 kn or more.
+
+- Without history, gradient boosting and the LSTM looked tied. Given the same 12 hours of GFS values, **gradient boosting is better overall** (0.08 kn lower MAE than the LSTM, 95% interval 0.05–0.12, weekly block bootstrap).
+- In strong wind the two are not clearly different (LSTM 0.07 kn lower, interval −0.19 to +0.04).
+- Every model still forecasts too low in strong wind (bias about −2 kn at ≥ 15 kn, −4.5 kn at ≥ 20 kn).
+- In very light wind (observed < 5 kn) raw GFS is still the most accurate (1.24 kn vs 1.89 kn for the best model).
+
+Full tables and figures are in [`results/`](results).
 
 What the data shows:
 - GFS almost never overestimates: the error is one-sided, which is why a model can learn to correct it.
@@ -48,6 +57,7 @@ git clone https://github.com/YenerCenger/gfs-wind-postprocess.git
 cd gfs-wind-postprocess
 uv sync
 uv run python -m ruzgar.download   # writes data/raw/*.parquet
+uv run python -m ruzgar.experiments   # trains every model, writes results/
 uv run jupyter lab
 ```
 
@@ -59,6 +69,9 @@ The Python package is named `ruzgar` (Turkish for "wind").
 src/ruzgar/
   download.py   download METAR and GFS data
   data.py       align forecasts with observations, time split
+  models.py     features and models used in the final comparison
+  experiments.py  all result tables and figures (--val: settings chosen on validation data)
+results/        generated tables (CSV) and figures (PNG, PDF)
 notebooks/
   01-veri          data, alignment, baseline and bias corrections
   02a-linreg       linear regression with hand-made features
@@ -71,7 +84,7 @@ notebooks/
 
 ## Roadmap
 
-- [ ] Separate metric for strong wind (≥ 15 kn), the case that matters most for windsurfing
+- [x] Separate metric for strong wind (≥ 15 kn), the case that matters most for windsurfing
 - [ ] Combine the boosting and LSTM models
 - [ ] More stations (Çeşme / Alaçatı)
 - [ ] Simple website with the corrected daily forecast

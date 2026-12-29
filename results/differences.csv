@@ -1,0 +1,9 @@
+hours,A,B,MAE(A)-MAE(B),ci_low,ci_high
+all,HistGB + 12 h history,HistGB,-0.0979,-0.1433,-0.0524
+all,"LSTM, 12 h history","LSTM, target hour only",-0.0299,-0.0883,0.0289
+all,"LSTM, 12 h history",HistGB,-0.0145,-0.0699,0.0452
+all,"LSTM, 12 h history",HistGB + 12 h history,0.0835,0.0497,0.1198
+>=15 kn,HistGB + 12 h history,HistGB,-0.1931,-0.3048,-0.0746
+>=15 kn,"LSTM, 12 h history","LSTM, target hour only",-0.244,-0.3692,-0.1106
+>=15 kn,"LSTM, 12 h history",HistGB,-0.2599,-0.387,-0.1304
+>=15 kn,"LSTM, 12 h history",HistGB + 12 h history,-0.0668,-0.1888,0.0444
