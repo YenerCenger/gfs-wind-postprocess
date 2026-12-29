@@ -1,0 +1,14 @@
+\begin{tabular}{lllrr}
+\toprule
+Hours & Model A & Model B & MAE(A) $-$ MAE(B) & 95\% interval \\
+\midrule
+all & HistGB + history & HistGB & $-$0.10 & [$-$0.14, $-$0.05] \\
+all & LSTM + history & LSTM, target hour & $-$0.03 & [$-$0.09, 0.03] \\
+all & LSTM + history & HistGB & $-$0.01 & [$-$0.07, 0.05] \\
+all & LSTM + history & HistGB + history & 0.08 & [0.05, 0.12] \\
+obs.\ $\geq$15 & HistGB + history & HistGB & $-$0.19 & [$-$0.30, $-$0.07] \\
+obs.\ $\geq$15 & LSTM + history & LSTM, target hour & $-$0.24 & [$-$0.37, $-$0.11] \\
+obs.\ $\geq$15 & LSTM + history & HistGB & $-$0.26 & [$-$0.39, $-$0.13] \\
+obs.\ $\geq$15 & LSTM + history & HistGB + history & $-$0.07 & [$-$0.19, 0.04] \\
+\bottomrule
+\end{tabular}

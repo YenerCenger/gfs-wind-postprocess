@@ -40,7 +40,13 @@ Neural network rows are the mean of 3 seeds. The test set has 8,804 hours, 1,844
 - Every model still forecasts too low in strong wind (bias about −2 kn at ≥ 15 kn, −4.5 kn at ≥ 20 kn).
 - In very light wind (observed < 5 kn) raw GFS is still the most accurate (1.24 kn vs 1.89 kn for the best model).
 
-Full tables and figures are in [`results/`](results).
+As a yes/no forecast of "15 kn or more", raw GFS finds 7.5% of the hours and gradient boosting with history finds 56% (25% false alarms).
+
+Full tables and figures are in [`results/`](results). The report is [`report/main.pdf`](report/main.pdf) and the slides are [`slides/main.pdf`](slides/main.pdf).
+
+## Demo
+
+Open [`demo/index.html`](demo/index.html) in a browser (no server or internet needed). *Beat the Forecast* shows the GFS forecast for a real test day, you draw where you think the wind was, and you are scored against GFS and the model. The same game code gives everyone the same five days.
 
 What the data shows:
 - GFS almost never overestimates: the error is one-sided, which is why a model can learn to correct it.
@@ -58,6 +64,9 @@ cd gfs-wind-postprocess
 uv sync
 uv run python -m ruzgar.download   # writes data/raw/*.parquet
 uv run python -m ruzgar.experiments   # trains every model, writes results/
+uv run python -m ruzgar.analysis      # error analysis, figures and demo/data.js
+uv run python -m ruzgar.latex         # report tables
+(cd report && tectonic main.tex) && (cd slides && tectonic main.tex)   # optional, needs tectonic
 uv run jupyter lab
 ```
 
@@ -71,6 +80,10 @@ src/ruzgar/
   data.py       align forecasts with observations, time split
   models.py     features and models used in the final comparison
   experiments.py  all result tables and figures (--val: settings chosen on validation data)
+  analysis.py   error analysis and demo data
+  latex.py      result tables for the report
+report/ slides/ LaTeX sources, PDFs, speaker notes
+demo/           Beat the Forecast, the browser game
 results/        generated tables (CSV) and figures (PNG, PDF)
 notebooks/
   01-veri          data, alignment, baseline and bias corrections

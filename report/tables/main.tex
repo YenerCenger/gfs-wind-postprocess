@@ -1,0 +1,15 @@
+\begin{tabular}{lrrrrrrr}
+\toprule
+Model & MAE & Bias & MAE$_{\geq15}$ & Bias$_{\geq15}$ & MAE$_{\geq20}$ & Hit rate & False alarms \\
+\midrule
+Raw GFS & 4.41 & $-$3.57 & 8.73 & $-$8.60 & 10.72 & 7.5\% & 37.0\% \\
+Constant bias corr. & 3.80 & 0.24 & 5.43 & $-$4.79 & 7.25 & 23.0\% & 40.5\% \\
+Monthly bias corr. & 3.65 & 0.11 & 5.16 & $-$4.36 & 6.84 & 28.5\% & 36.9\% \\
+Linear regression & 2.90 & 0.19 & 4.04 & $-$2.92 & 5.14 & 40.1\% & 27.1\% \\
+HistGB & 2.42 & $-$0.03 & 2.88 & $-$2.47 & 4.82 & 52.5\% & 26.6\% \\
+HistGB + history & \textbf{2.33} & 0.02 & 2.69 & $-$2.22 & 4.69 & 56.3\% & 24.9\% \\
+MLP & 2.46 & 0.11 & 2.75 & $-$2.21 & 4.50 & 57.3\% & 28.1\% \\
+LSTM, target hour & 2.44 & 0.06 & 2.86 & $-$2.38 & 4.67 & 54.4\% & 27.1\% \\
+LSTM + history & 2.41 & 0.18 & \textbf{2.62} & $-$1.89 & \textbf{4.42} & 61.2\% & 29.6\% \\
+\bottomrule
+\end{tabular}

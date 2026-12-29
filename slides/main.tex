@@ -1,0 +1,170 @@
+% Build: cd slides && tectonic main.tex
+\documentclass[aspectratio=169,12pt]{beamer}
+\usepackage{fontspec}
+\setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\usepackage{booktabs,graphicx}
+\graphicspath{{../results/}{./}}
+\definecolor{ink}{HTML}{14232E}\definecolor{mute}{HTML}{5A6B77}\definecolor{acc}{HTML}{C9501A}
+\setbeamercolor{normal text}{fg=ink}\setbeamercolor{frametitle}{fg=ink}\setbeamercolor{structure}{fg=ink}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\color{mute}\rule[0.45ex]{0.5em}{1.2pt}}
+\setbeamersize{text margin left=1cm,text margin right=1cm}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{frametitle}{\vspace{0.55cm}\insertframetitle\par\vspace{0.1cm}}
+\setbeamertemplate{footline}{\hfill\color{mute}\scriptsize\insertframenumber\hspace{1cm}\vspace{0.35cm}}
+\newcommand{\stat}[2]{{\fontsize{34}{36}\selectfont\bfseries #1}\\[0.1cm]{\small\color{mute}#2}}
+\newcommand{\src}[1]{{\scriptsize\color{mute}#1}}
+\begin{document}
+
+{\setbeamertemplate{footline}{}
+\begin{frame}
+\vspace{1.2cm}
+{\fontsize{23}{29}\selectfont\bfseries Correcting tomorrow's\\wind forecast for İzmir\\with machine learning\par}
+\vspace{0.7cm}
+Yener Cenger, İsmail Özkaya, Emre Burak Ünlü\\
+{\color{mute}CENG 463 Term Project, Group P13, January 2027}
+\end{frame}}
+
+\begin{frame}{GFS misses most of the strong wind at İzmir airport}
+\begin{columns}[T,onlytextwidth]
+\column{0.3\textwidth}\stat{3.6 kn}{too low on average}
+\column{0.3\textwidth}\stat{20.9\%}{of hours reach 15 kn}
+\column{0.34\textwidth}\stat{2.5\%}{of hours are forecast to reach 15 kn}
+\end{columns}
+\vspace{0.9cm}
+\begin{itemize}
+\item The grid cells are more than 10 km wide. The sea breeze and the terrain are smaller than that.
+\item The error repeats in similar situations, so past errors can teach a model to correct it.
+\end{itemize}
+\vfill\src{Test year, November 2025 to November 2026, 8,804 hours. Forecasts made about 24 hours ahead.}
+\end{frame}
+
+\begin{frame}{Each forecast hour is paired with an airport measurement}
+\begin{columns}[T,onlytextwidth]
+\column{0.47\textwidth}
+\textbf{Input: GFS, one day ahead}\\[0.1cm]
+Speed, direction and gust, plus hour and month. Open-Meteo archive, from March 2024.
+\vspace{0.4cm}
+
+\textbf{Target: measured wind speed}\\[0.1cm]
+METAR reports of LTBJ, nearest report within 15 minutes. 23,433 hours in total.
+\column{0.49\textwidth}
+\textbf{Split by time, never at random}\\[0.2cm]
+\small
+\begin{tabular}{@{}lr@{}}
+Train, Mar 2024 to Jul 2025 & 12,423 h\\
+Validation, Aug to Oct 2025 & 2,206 h\\
+Test, Nov 2025 to Nov 2026 & 8,804 h\\
+\end{tabular}
+
+\vspace{0.4cm}
+Settings were chosen on validation only. Observations are never an input.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Learned corrections cut the error almost in half}
+\centering\includegraphics[width=0.93\linewidth,height=0.74\textheight,keepaspectratio]{fig1_models.pdf}
+
+\src{HistGB: histogram gradient boosting. Neural networks: mean of three seeds.}
+\end{frame}
+
+\begin{frame}{The LSTM tied with the trees until both got the same input}
+\small
+\begin{columns}[T,onlytextwidth]
+\column{0.52\textwidth}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Test MAE (kn) & Target hour & 12 hours\\\midrule
+Gradient boosting & 2.42 & \textbf{2.33}\\
+LSTM & 2.44 & 2.41\\\bottomrule
+\end{tabular}
+\column{0.44\textwidth}
+Our first comparison was 2.42 against 2.41: trees with one hour, LSTM with twelve.
+
+\vspace{0.3cm}
+With the same 12 hours, gradient boosting is ahead by 0.08 kn.\\
+\color{mute}95\% interval 0.05 to 0.12, weekly block bootstrap.
+\end{columns}
+\vspace{0.7cm}
+\normalsize
+A difference between two models can come from their inputs. We now check that first.
+\end{frame}
+
+\begin{frame}{We find 56\% of the strong-wind hours. GFS finds 7.5\%}
+\begin{columns}[c,onlytextwidth]
+\column{0.47\textwidth}\includegraphics[width=\linewidth]{fig2_error_by_wind.pdf}
+\column{0.49\textwidth}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+At least 15 kn & Found & False alarms\\\midrule
+Raw GFS & 7.5\% & 37\%\\
+Boosting + history & 56\% & 25\%\\
+LSTM + history & 61\% & 30\%\\\bottomrule
+\end{tabular}
+
+\vspace{0.4cm}
+Above 20 kn every model is still about 4.5 kn too low.
+
+\vspace{0.2cm}
+Below 5 kn raw GFS is better than our model (1.24 against 1.89 kn).
+\end{columns}
+\end{frame}
+
+\begin{frame}{Most of the GFS error comes with northerly wind}
+\begin{columns}[c,onlytextwidth]
+\column{0.56\textwidth}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Forecast from & GFS bias & GFS MAE & Our MAE\\\midrule
+North & $-$5.97 & 6.18 & 2.50\\
+North-west & $-$4.76 & 5.17 & 2.56\\
+North-east & $-$4.10 & 4.58 & 2.44\\
+South-east & $-$0.19 & 1.78 & 1.75\\
+South & 0.42 & 2.66 & 2.25\\\bottomrule
+\end{tabular}
+\column{0.38\textwidth}
+The model corrects northerly wind strongly and nearly leaves south-easterly wind alone.
+
+\vspace{0.4cm}
+{\color{mute}Terrain is our guess for the cause. We did not test it.}
+\end{columns}
+\vfill\src{Knots, test year. Our model: gradient boosting with 12 hours of input.}
+\end{frame}
+
+\begin{frame}{It fails when the forecast did not need a correction}
+\centering\includegraphics[width=0.92\linewidth,height=0.63\textheight,keepaspectratio]{fig4_case_days.pdf}
+
+\small The model beats GFS on 84\% of days. Four of its six worst days are in January, and it was trained on one winter.
+\end{frame}
+
+\begin{frame}{Demo: can you beat the forecast?}
+\begin{columns}[c,onlytextwidth]
+\column{0.6\textwidth}\includegraphics[width=\linewidth]{demo.png}
+\column{0.35\textwidth}
+Open \texttt{demo/index.html} and enter game code \textbf{463}.
+
+\vspace{0.4cm}
+Drag the line to where you think the wind was. You play five real test days against GFS and our model.
+\end{columns}
+\end{frame}
+
+\begin{frame}{What we can and cannot claim}
+\small\begin{columns}[T,onlytextwidth]
+\column{0.46\textwidth}
+\textbf{We can say}
+\begin{itemize}
+\item The error falls from 4.41 to 2.33 kn on a full unseen year.
+\item With equal input, trees are slightly better than the LSTM overall.
+\item In strong wind we cannot separate the two.
+\end{itemize}
+\column{0.46\textwidth}
+\textbf{Keep in mind}
+\begin{itemize}
+\item One station, one test year.
+\item We had seen test results of earlier models before the last experiment.
+\item The strongest hours are still too low. Quantile forecasts are the next step.
+\end{itemize}
+\end{columns}
+\vfill\src{Code, report and demo: github.com/YenerCenger/gfs-wind-postprocess. Built with Claude Code (see report).}
+\end{frame}
+\end{document}

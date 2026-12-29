@@ -1,0 +1,294 @@
+% CENG 463 term project report.
+% Tables: uv run python -m ruzgar.latex   Build: cd report && tectonic main.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{fontspec}
+\usepackage{lmodern}
+\usepackage{microtype,booktabs,graphicx,amsmath,caption,enumitem,xurl}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../results/}}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{0.35em}
+\setlist{itemsep=0.1em,topsep=0.2em}
+\newcommand{\tab}[1]{\input{tables/#1.tex}}
+
+\title{Machine Learning Post-Processing of Day-Ahead\\GFS Wind Forecasts for İzmir}
+% Student numbers stay out of the public repository: put \renewcommand{\ida}{ (number)} etc. in ids.tex (git-ignored).
+\newcommand{\ida}{}\newcommand{\idb}{}\newcommand{\idc}{}
+\InputIfFileExists{ids.tex}{}{}
+\author{Yener Cenger\ida \and İsmail Özkaya\idb \and Emre Burak Ünlü\idc}
+\date{CENG 463 Introduction to Machine Learning, Term Project, Group P13\\January 2027}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+The day-ahead GFS wind forecast for İzmir Adnan Menderes Airport is too low by 3.6 knots on average and misses
+most strong-wind hours. We learn a correction from two and a half years of paired forecasts and airport
+observations, and compare simple bias corrections, linear regression, gradient boosting, an MLP and an LSTM on a
+full year of unseen data. Gradient boosting that also sees the previous 11 hours of the forecast is the best
+model: the mean absolute error falls from 4.41 to 2.33 knots, and the share of hours of 15 knots or more that are
+forecast as such rises from 7.5\% to 56\%. Without those extra hours, gradient boosting and the LSTM looked tied.
+Given the same input, the trees win by 0.08 knots (95\% interval 0.05 to 0.12). In strong wind the two cannot be
+separated, and every model still forecasts the strongest hours about 4.5 knots too low.
+\end{abstract}
+
+\section{Introduction}
+The Global Forecast System (GFS) describes the atmosphere on a grid with cells more than ten kilometres wide.
+İzmir has a sea breeze (\emph{imbat}), a gulf and mountains on several sides, and much of that is smaller than one
+grid cell. The result is an error that repeats: at the airport (ICAO code LTBJ) the wind is stronger than the forecast says, on
+most days and by a similar amount in similar situations. A repeating error can be learned.
+
+The task is regression. The input is what GFS said about an hour roughly one day earlier, and the target is the
+wind speed measured at the airport in that hour. We ask three questions:
+\begin{enumerate}
+\item How much of the GFS error can be removed, and does a flexible model remove more than a simple bias correction?
+\item Does the course of the forecast over the previous hours help, and does a sequence model use it better than trees do?
+\item What happens in strong wind, which matters most for aviation, sailing and windsurfing and is where GFS is worst?
+\end{enumerate}
+
+The second question changed our conclusion. In our first comparison the LSTM saw 12 hours of forecast and
+gradient boosting saw one, and the two tied. That comparison mixes the model with its input. Section~\ref{sec:results}
+separates them.
+
+\section{Related work}
+Correcting a numerical forecast with statistics is an old idea. Glahn and Lowry~\cite{glahn1972} introduced Model
+Output Statistics (MOS) in 1972: a linear regression from model output to local observations. Our linear regression
+baseline is a small version of it. Vannitsem et al.~\cite{vannitsem2021} review how the field has developed since
+then, including the move to machine learning.
+
+Rasp and Lerch~\cite{rasp2018} used neural networks to post-process ensemble temperature forecasts at German
+stations. Schulz and Lerch~\cite{schulz2022} compared statistical and machine learning methods for wind gusts.
+Both work with ensembles and predict a probability distribution. We have a single deterministic forecast at one
+station and predict one number, so our results are not directly comparable with theirs.
+
+Two further papers shaped our expectations and our evaluation. Grinsztajn et al.~\cite{grinsztajn2022} show that
+tree-based models remain ahead of deep learning on medium-sized tabular data of around 10,000 samples, which is the
+size of our training set. Lerch et al.~\cite{lerch2017} describe the \emph{forecaster's dilemma}: if a forecast is
+judged only on the hours when an extreme event happened, a forecast that always exaggerates looks good. We report
+strong-wind errors, so we also report false alarms.
+
+\section{Data}
+\textbf{Forecasts.} The Open-Meteo Previous Runs API~\cite{openmeteo} provides, for each hour, the GFS value that
+was forecast about 24 hours before. We use 10\,m wind speed, wind direction and gust at the airport's coordinates.
+This detail matters: archives that join the first hours of every run have a much smaller error, and a model trained
+on them would be tested on a problem nobody has in practice.
+
+\textbf{Observations.} The Iowa Environmental Mesonet~\cite{iem} archives the airport's METAR reports, issued about twice
+an hour, with wind speed in whole knots. Each forecast hour is matched to the nearest report within 15 minutes. Of 23,448
+forecast hours, 15 have no report in that window and are dropped, which leaves 23,433.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Data splits. Obs.\ and GFS are mean wind speeds in knots. The last two columns give the share of hours with
+at least 15 knots, observed and forecast.}
+\label{tab:data}
+\tab{data}
+\end{table}
+
+Table~\ref{tab:data} shows the problem before any modelling. In the test year 20.9\% of the hours reach 15 knots,
+and GFS forecasts such wind in 2.5\% of them.
+
+\textbf{Split.} The split is chronological. Neighbouring hours are strongly related, so a random split would put
+nearly identical hours on both sides and give a result that is too good. The test period is one full year, so every season is
+in it. The last three months before it are the validation set.
+
+\textbf{Leakage.} Observed values are never used as input. Scaling statistics come from the training period only.
+The history window looks back from the target hour and never forward, because the forecast for a later hour
+would have been issued after the moment at which we predict.
+
+\section{Methods}
+\textbf{Baselines.} The raw GFS speed; GFS minus the mean training error; and GFS minus the mean training error of
+the same calendar month.
+
+\textbf{Linear regression.} Thirteen features: GFS speed and gust, the wind vector as two components, sine and
+cosine of hour and month, a summer flag and its product with the hour terms, and a flag for northerly flow with its
+product with speed. The flags came from looking at training errors, which are far larger in northerly wind.
+
+\textbf{Gradient boosting.} Scikit-learn's \texttt{HistGradientBoostingRegressor}~\cite{sklearn}, a histogram-based
+implementation of gradient boosting~\cite{friedman2001} inspired by LightGBM~\cite{ke2017}, with 125 trees and default settings
+otherwise. It receives GFS speed, direction, gust, hour and month without any encoding. The built-in early stopping is
+switched off because it holds out random hours, which leaks in a time series. The \emph{+ history} version also
+receives speed, direction and gust for each of the previous 11 hours, 38 features in total.
+
+\textbf{MLP.} Two hidden layers of 64 ReLU units (4,801 parameters) on eight standardised features of the target
+hour: GFS speed, gust, the two wind components and the hour and month terms. We trained it with Adam, learning rate 0.001, batch size 256,
+mean squared error and 60 epochs.
+
+\textbf{LSTM.} One layer with 64 units~\cite{hochreiter1997} and a linear output (19,009 parameters), trained the
+same way. It reads the same eight features for 12 consecutive hours that end at the target hour. As a control we
+train the same network on the target hour alone.
+
+\subsection{Evaluation}
+All settings were chosen on the validation months: the number of trees, the number of epochs (60 for the MLP, 43 for the LSTM, 142 for the LSTM
+control) and the window length. The final models were then refitted on training and validation data together. Neural
+networks were trained with three seeds and we report the mean over seeds.
+
+The main metric is the mean absolute error (MAE) in knots. We report it for all test hours and for hours with
+observed wind of at least 15 knots (1,844 hours) and 20 knots (269 hours), together with the bias, defined as
+forecast minus observation. Because of the forecaster's dilemma we also treat ``at least 15 knots'' as a yes/no
+event. The hit rate is the share of such hours that were forecast, and the false alarm ratio is the share of such
+forecasts that did not come true.
+
+To compare two models we resample whole weeks of the test year 5,000 times (block bootstrap, following the idea of
+K\"unsch~\cite{kunsch1989}) and report the 95\% interval of the MAE difference. Resampling single hours would treat
+related errors as independent and make the intervals too narrow.
+
+\section{Results}\label{sec:results}
+\begin{table}[htbp]
+\centering\small
+\caption{Test results in knots, 8,804 hours. Hit rate and false alarms refer to forecasting at least 15 knots.
+Neural network rows are means over three seeds. The best MAE in each column is bold.}
+\label{tab:main}
+\setlength{\tabcolsep}{5pt}
+\tab{main}
+\end{table}
+
+\textbf{A constant correction is not enough.} Removing the mean error brings the MAE from 4.41 to 3.80, and a monthly
+correction to 3.65 (Table~\ref{tab:main}). The average bias is then close to zero, but the error is still large, because
+the size of the GFS error depends on the situation. Linear regression with hand-made features reaches 2.90. Trees and neural
+networks, which find the interactions themselves, all land between 2.33 and 2.46.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Paired MAE differences on the test set in knots with 95\% weekly block bootstrap intervals. Negative values
+favour model A. ``HistGB'' without history sees the target hour only.}
+\label{tab:diff}
+\tab{diff}
+\end{table}
+
+\textbf{History helps the trees.} Adding the previous 11 forecast hours lowers the error of gradient boosting from
+2.42 to 2.33, and the interval excludes zero (Table~\ref{tab:diff}). On the validation months the gain was larger,
+from 2.34 to 2.20. For the LSTM the gain over all hours is 0.03 and the interval includes zero.
+
+\textbf{The tie was an artefact of the input.} The LSTM (2.41) and gradient boosting without history (2.42) are
+indistinguishable. With equal input, gradient boosting is better by 0.08 knots, with an interval of 0.05 to 0.12.
+The difference is small in practice, but it is consistent, and the trees also train in seconds and need no seeds. This agrees with
+the findings of Grinsztajn et al.\ on tabular data of this size.
+
+\textbf{In strong wind the order is open.} For observed wind of 15 knots or more, history clearly helps both models, by about
+0.2 knots each. The LSTM has the lowest error (2.62 against 2.69), but the interval of that difference includes zero. The two
+models trade errors differently: the LSTM catches more strong hours (61\% against 56\%) and raises more
+false alarms (30\% against 25\%).
+
+\section{Error analysis}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.49\linewidth]{fig2_error_by_wind.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{fig3_error_by_month.pdf}
+\caption{Test MAE by observed wind speed (left) and by month (right).}
+\label{fig:wind}
+\end{figure}
+
+\textbf{Wind strength.} The error of raw GFS grows steadily with the wind, to 10.7 knots in the strongest group
+(Figure~\ref{fig:wind}, left). Gradient boosting and the LSTM stay between 1.9 and 2.7 knots up to 20 knots and then rise to about 4.5, nearly all
+of it underestimation. This is expected from squared error: when the input fits both a moderate and a strong hour, the safest answer is
+in between. Only 269 test hours are in this group.
+
+In very light wind the correction does harm. When the observed wind is below 5 knots, raw GFS has an MAE of 1.24 and
+the best model 1.89. GFS is usually low, and in calm hours low happens to be right.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Test MAE in knots by the direction the forecast wind comes from.}
+\label{tab:dir}
+\tab{direction}
+\end{table}
+
+\textbf{Direction.} Most of the GFS error is in northerly flow (Table~\ref{tab:dir}). When GFS forecasts a north
+wind it is 6 knots too low on average, and with a south-easterly or southerly wind it is nearly unbiased. The models remove most of the difference:
+the best model has an MAE of 2.50 in northerly wind, down from 6.18. In south-easterly flow, where GFS is already good, it
+gains only 0.03. We suspect that the terrain around the airport channels northerly wind in a way the grid cannot show, but
+we did not test this.
+
+\textbf{Season.} GFS is worst from July to September, when the sea breeze is active, with monthly errors around 6 knots (Figure~\ref{fig:wind},
+right). The best model stays between 1.9 and 2.7 all year, with the highest value in January.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{fig4_case_days.pdf}
+\caption{Two test days selected by rule: the days with the median and the highest daily MAE of the best model.}
+\label{fig:days}
+\end{figure}
+
+\textbf{Single days.} The model beats raw GFS on 84\% of the 362 complete test days. On the median day
+(Figure~\ref{fig:days}, left) it gets the afternoon rise right and ends the wind too early in the evening. On the worst day it
+adds its usual correction to a forecast that did not need one, and overshoots until the evening. Four of the six worst days
+are in January. The training data contain only one winter before November 2025, plus the validation months in autumn, so
+winter situations are the ones the model has seen least.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.66\linewidth]{fig5_importance.pdf}
+\caption{Permutation importance of the best model on the validation set, by feature group (10 repeats).}
+\label{fig:imp}
+\end{figure}
+
+\textbf{What the model uses.} Shuffling the whole history block raises the validation error by 2.27 knots, far more than any other
+group (Figure~\ref{fig:imp}). This has to be read with care. A model trained without history loses only 0.15 knots on the same months. The
+history contains nearly the same information as the target hour, so the trained model leans on it, but a model without it
+finds most of that information elsewhere.
+
+\section{Demo}
+The repository contains a browser game, \emph{Beat the Forecast} (\texttt{demo/index.html}), which runs offline. The player sees the raw GFS
+forecast for a random test day and drags a line to where they think the wind really was. The game then shows the
+observation and scores the player, GFS and our model on the same hours. Days are drawn at random from all 362 complete test days,
+so the model's bad days are included. A second tab shows any test day.
+
+\section{Limitations}
+\begin{itemize}
+\item \textbf{One station.} All results are for one airport. The learned correction will not transfer to Çeşme or
+Alaçatı without local observations.
+\item \textbf{The test set was not untouched.} The project was developed step by step, and test results of the earlier models were known before we added history
+to gradient boosting. The settings were chosen on validation data only, but the idea was partly prompted by a tie we had seen
+on the test year. A fresh period would give a cleaner estimate.
+\item \textbf{Short history.} The forecast archive starts in March 2024, so rare weather is seen once or not at all. The three validation months are all in late
+summer and autumn, which may favour settings that suit that season.
+\item \textbf{GFS changes.} When the forecast model is updated, its errors can change and the correction has to be retrained.
+\item \textbf{No uncertainty.} The models give one number. For strong wind a probability would be more useful, and quantile
+or distributional models are the natural next step.
+\item \textbf{Unequal tuning.} We tuned each model lightly and did not run a broad search. A better tuned LSTM might close the 0.08 knot gap.
+\end{itemize}
+
+\section{Conclusion}
+About half of the day-ahead GFS wind error at İzmir airport can be learned from past errors. Gradient boosting with
+12 hours of forecast input is the most accurate model overall (2.33 knots against 4.41) and finds 56\% of the strong-wind
+hours where GFS finds 7.5\%. The LSTM is as good in strong wind and slightly worse overall. The comparison taught us
+to check that competing models receive the same information before crediting the architecture. The strongest hours remain too
+low, and that is where we would continue, with a loss that weights them more or with quantile forecasts.
+
+\section*{Reproducibility}
+Code, results and demo: \url{https://github.com/YenerCenger/gfs-wind-postprocess}. After \texttt{uv sync} and
+\texttt{python -m ruzgar.download}, the commands \texttt{python -m ruzgar.experiments}, \texttt{ruzgar.analysis} and
+\texttt{ruzgar.latex} rebuild every number in the tables and every figure. The option \texttt{--val} of the first repeats the choice of
+settings. Two runs on the same machine gave identical tables. The download script fetches data up to the
+current date, so a later download extends the test period.
+
+\section*{Use of AI tools}
+We used Claude Code (Anthropic) throughout the project.
+\begin{itemize}
+\item \textbf{Code.} Claude wrote the data pipeline, the final experiment, analysis and table scripts, the demo, and most of the notebook code. In the
+notebooks Yener Cenger completed exercises from skeletons, among them least squares by hand, the wind direction and northerly features, the search over the number of trees,
+and the learning rate and batch size loops.
+\item \textbf{Decisions.} The matching rule, the split date, the choice of boosting library, the number of trees, the loss, the window length and the number of LSTM epochs were chosen by
+Yener Cenger from options that Claude presented. The control experiments, the bootstrap and the error analysis were proposed and run by Claude.
+\item \textbf{Text.} Claude drafted this report, including the interpretation of the results, and the slides.
+\end{itemize}
+
+\begin{thebibliography}{99}\small
+\bibitem{glahn1972} H. R. Glahn and D. A. Lowry. The use of Model Output Statistics (MOS) in objective weather forecasting. \emph{Journal of Applied Meteorology}, 11(8):1203--1211, 1972.
+\bibitem{vannitsem2021} S. Vannitsem et al. Statistical postprocessing for weather forecasts: Review, challenges, and avenues in a big data world. \emph{Bulletin of the American Meteorological Society}, 102(3):E681--E699, 2021.
+\bibitem{rasp2018} S. Rasp and S. Lerch. Neural networks for postprocessing ensemble weather forecasts. \emph{Monthly Weather Review}, 146(11):3885--3900, 2018.
+\bibitem{schulz2022} B. Schulz and S. Lerch. Machine learning methods for postprocessing ensemble forecasts of wind gusts: A systematic comparison. \emph{Monthly Weather Review}, 150(1):235--257, 2022.
+\bibitem{grinsztajn2022} L. Grinsztajn, E. Oyallon and G. Varoquaux. Why do tree-based models still outperform deep learning on typical tabular data? \emph{NeurIPS Datasets and Benchmarks}, 2022.
+\bibitem{lerch2017} S. Lerch, T. L. Thorarinsdottir, F. Ravazzolo and T. Gneiting. Forecaster's dilemma: Extreme events and forecast evaluation. \emph{Statistical Science}, 32(1):106--127, 2017.
+\bibitem{friedman2001} J. H. Friedman. Greedy function approximation: A gradient boosting machine. \emph{The Annals of Statistics}, 29(5):1189--1232, 2001.
+\bibitem{ke2017} G. Ke et al. LightGBM: A highly efficient gradient boosting decision tree. \emph{NeurIPS}, pages 3146--3154, 2017.
+\bibitem{hochreiter1997} S. Hochreiter and J. Schmidhuber. Long short-term memory. \emph{Neural Computation}, 9(8):1735--1780, 1997.
+\bibitem{kunsch1989} H. R. K\"unsch. The jackknife and the bootstrap for general stationary observations. \emph{The Annals of Statistics}, 17(3):1217--1241, 1989.
+\bibitem{sklearn} Scikit-learn documentation. HistGradientBoostingRegressor. \url{https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingRegressor.html}
+\bibitem{openmeteo} Open-Meteo. Previous Runs API (data licensed under CC BY 4.0). \url{https://open-meteo.com/en/docs/previous-runs-api}
+\bibitem{iem} Iowa Environmental Mesonet. ASOS/AWOS/METAR data download. \url{https://mesonet.agron.iastate.edu/request/download.phtml}
+\end{thebibliography}
+\end{document}

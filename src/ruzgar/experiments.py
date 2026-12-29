@@ -24,6 +24,7 @@ from ruzgar.models import (HEDEF, MLP, LSTMModel, Pencereler, egit, fit_hgb, fit
                            hgb_features, load_gfs, lr_features, tahmin_et)
 
 SONUC = Path(__file__).resolve().parents[2] / "results"
+TAHMIN = SONUC.parent / "data" / "processed" / "test_predictions.parquet"
 VAL_KESIM = pd.Timestamp("2025-08-01", tz="UTC")
 TOHUMLAR = [0, 1, 2]
 PENCERE = 12
@@ -159,7 +160,8 @@ def _eksen(ax, eksen="y"):
 
 def _kaydet(fig, ad):
     for uz in ("png", "pdf"):
-        fig.savefig(SONUC / f"{ad}.{uz}", dpi=200, bbox_inches="tight", facecolor="white")
+        fig.savefig(SONUC / f"{ad}.{uz}", dpi=200, bbox_inches="tight", facecolor="white",
+                    metadata={"CreationDate": None} if uz == "pdf" else None)  # aynı veri, aynı dosya
     plt.close(fig)
 
 
@@ -196,7 +198,7 @@ def grafik_hiz(hata, olcum):
     grup = pd.cut(olcum, sinir, right=False, labels=ad)
     tablo = hata[list(RENK)].groupby(grup, observed=True).mean()
     n = pd.Series(grup).value_counts()
-    fig, ax = plt.subplots(figsize=(7.5, 4.2))
+    fig, ax = plt.subplots(figsize=(5.4, 3.7))
     _cizgi(ax, range(len(ad)), tablo)
     ax.set_xticks(range(len(ad)), [f"{a}\n(n={n[a]})" for a in ad])
     ax.set_xlabel("Observed wind speed (kn)")
@@ -209,7 +211,7 @@ def grafik_ay(hata, zaman):
     sira = [11, 12, *range(1, 11)]  # Kasım 2025 – Ekim 2026; Kasım'a 1–2 Kasım 2026 da dahil
     ad = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"]
     tablo = hata[list(RENK)].groupby(zaman.dt.month.to_numpy()).mean().loc[sira]
-    fig, ax = plt.subplots(figsize=(7.5, 4.2))
+    fig, ax = plt.subplots(figsize=(5.4, 3.7))
     _cizgi(ax, range(12), tablo)
     ax.set_xticks(range(12), ad)
     ax.set_ylabel("Test MAE (kn)")
@@ -223,12 +225,20 @@ def son_olcum(train, test, gfs):
     zaman = test["time"].reset_index(drop=True)
     tah = tahminler(train, test, gfs)
 
+    # analysis.py için saat saat tahminler; tohumlu modellerde "ad#tohum" sütunları
+    kayit = pd.DataFrame({"time": zaman, "obs": olcum, "dir_deg_gfs": test["dir_deg_gfs"].to_numpy()})
+    for ad, liste in tah.items():
+        for i, t in enumerate(liste):
+            kayit[ad if len(liste) == 1 else f"{ad}#{i}"] = t
+    TAHMIN.parent.mkdir(parents=True, exist_ok=True)
+    kayit.to_parquet(TAHMIN, index=False)
+
     satirlar = [{"model": ad, "seed": i if len(liste) > 1 else "", **olc(t, olcum)}
                 for ad, liste in tah.items() for i, t in enumerate(liste)]
     tohum = pd.DataFrame(satirlar)
     tohum.round(4).to_csv(SONUC / "metrics_by_seed.csv", index=False)
     ozet = tohum.drop(columns="seed").groupby("model", sort=False).mean()
-    ozet.round(4).to_csv(SONUC / "metrics.csv")
+    ozet.round(6).to_csv(SONUC / "metrics.csv")
 
     # Saat başına hata; sinir ağlarında tohumların hatalarının ortalaması
     hata = pd.DataFrame({ad: np.mean([np.abs(t - olcum) for t in l], axis=0) for ad, l in tah.items()})

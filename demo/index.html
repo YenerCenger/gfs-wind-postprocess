@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beat the Forecast</title>
+<style>
+:root{--ink:#14232e;--mute:#5a6b77;--line:#d9e1e6;--bg:#eef3f5;--card:#fff;--gfs:#8a8a8a;--you:#257de0;--ml:#f47230;--obs:#14232e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:22px 16px 48px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;margin-bottom:14px}
+h1{font-size:clamp(26px,4.5vw,38px);line-height:1.1;margin:0;letter-spacing:-.02em}
+h2{font-size:22px;margin:0 0 4px}
+p{margin:0 0 10px;max-width:68ch}
+.mute{color:var(--mute)}
+nav{display:flex;gap:4px;background:#dde6ea;padding:4px;border-radius:10px}
+button,input,select{font:inherit;color:inherit}
+nav button{border:0;background:none;padding:7px 16px;border-radius:7px;cursor:pointer}
+nav button[aria-pressed=true]{background:#fff;font-weight:600}
+.card{background:var(--card);border-radius:14px;padding:18px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 20px;align-items:baseline}
+.btn{background:var(--ink);color:#fff;border:0;border-radius:9px;padding:11px 20px;font-weight:600;cursor:pointer}
+.btn:hover{background:#254050}
+.btn.alt{background:#e4ebef;color:var(--ink)}
+:focus-visible{outline:3px solid #7db5f3;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+svg{display:block;width:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+svg.play{cursor:ns-resize}
+svg text{font-size:13px;fill:var(--mute)}
+.handle{fill:var(--you);stroke:#fff;stroke-width:3}
+.handle:focus{outline:none;stroke:#7db5f3;stroke-width:5}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;margin:8px 0 0}
+.legend i{display:inline-block;width:20px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.scores{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.score{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.score.win{border:2px solid var(--ink);padding:9px 11px}
+.score b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}
+.score small{color:var(--mute)}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+td.win{font-weight:700}
+input,select{border:1px solid #b9c6ce;border-radius:8px;padding:8px 10px;background:#fff}
+input.code{width:7em}
+[hidden]{display:none!important}
+footer{margin-top:18px;font-size:13px;color:var(--mute)}
+.reveal{stroke-dasharray:1;stroke-dashoffset:1;animation:d 1.1s ease-out forwards}
+@keyframes d{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.reveal{animation:none;stroke-dashoffset:0}}
+@media (max-width:560px){.score{padding:8px}.score b{font-size:20px}svg text{font-size:18px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Beat the Forecast</h1><span class="mute">Real days at İzmir airport, November 2025 to November 2026</span></div>
+  <nav aria-label="Mode"><button id="tPlay" aria-pressed="true">Play</button><button id="tExplore" aria-pressed="false">Explore days</button></nav>
+</header>
+
+<section id="intro" class="card">
+  <h2>GFS is often wrong here. Can you tell how?</h2>
+  <p>You see the GFS wind forecast for one real day, made a day ahead. Drag the blue line to where you think the wind really was, then lock it in. You are scored against GFS and against our machine learning model, over five days.</p>
+  <p class="mute">The score is the average error in knots over 24 hours, so lower is better. Days are drawn at random from every complete day in our test year. The model never saw them in training.</p>
+  <div class="row"><button class="btn" id="start">Start</button>
+    <label>Game code <input class="code" id="code" inputmode="numeric" maxlength="6" aria-describedby="codeHelp"></label>
+    <span class="mute" id="codeHelp">Same code, same five days. Use one code for the whole class.</span></div>
+</section>
+
+<section id="game" class="card" hidden>
+  <div class="top"><h2 id="title"></h2><span class="mute" id="round"></span></div>
+  <p id="msg" aria-live="polite"></p>
+  <div id="chart"></div>
+  <div class="legend" id="legend"></div>
+  <div class="scores" id="scores" hidden></div>
+  <div class="row"><button class="btn" id="go">Lock it in</button><button class="btn alt" id="reset">Reset line</button></div>
+</section>
+
+<section id="end" class="card" hidden>
+  <h2 id="verdict"></h2>
+  <p id="endText"></p>
+  <table id="table"></table>
+  <h2>What the model picked up</h2>
+  <p>In the test year GFS was about 6 knots too low when it forecast a north wind and nearly unbiased when it forecast a south-easterly. The model corrects the first case and mostly leaves the second alone. It also reads the previous 11 hours of the forecast. It still underestimates the strongest wind, by about 4.5 knots above 20.</p>
+  <div class="row"><button class="btn" id="again">New days</button><button class="btn alt" id="same">Same days again</button></div>
+</section>
+
+<section id="explore" class="card" hidden>
+  <div class="top"><h2 id="xTitle"></h2><span class="mute" id="xInfo"></span></div>
+  <div class="row"><button class="btn alt" id="prev">Previous</button><label>Day <select id="day"></select></label><button class="btn alt" id="next">Next</button><button class="btn alt" id="rand">Random</button></div>
+  <div id="xChart"></div><div class="legend" id="xLegend"></div><div class="scores" id="xScores"></div>
+</section>
+
+<footer>CENG 463 term project, group P13. Model: gradient boosting with 12 hours of GFS input. Forecast data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), observations from the <a href="https://mesonet.agron.iastate.edu/">Iowa Environmental Mesonet</a>.</footer>
+</main>
+<script src="data.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), DATES=Object.keys(DAYS).sort(), ROUNDS=5;
+const KNOTS=[0,3,6,9,12,15,18,21,23];                       // sürüklenen noktaların saatleri
+const TOP=5*Math.ceil(Math.max(...DATES.flatMap(d=>[...DAYS[d].obs,...DAYS[d].gfs,...DAYS[d].ml]))/5); // bütün günlerde aynı eksen: günün zirvesini ele vermez
+const SMALL=innerWidth<600, W=SMALL?520:940, H=430,L=56,R=18,T=14,B=78, X=h=>L+h*(W-L-R)/23, Y=v=>T+(1-v/TOP)*(H-T-B);
+const COL={gfs:"var(--gfs)",you:"var(--you)",ml:"var(--ml)",obs:"var(--obs)"};
+const NAME={gfs:"GFS forecast",you:"You",ml:"Our model",obs:"Observed wind"};
+const mae=(a,b)=>a.reduce((s,v,i)=>s+Math.abs(v-b[i]),0)/a.length, mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+const nice=d=>new Date(d+"T12:00").toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+let code,days,round,you,locked,log;
+
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function draw5(c){const r=rng(+c),p=DATES.slice(),o=[];for(let i=0;i<ROUNDS;i++)o.push(p.splice(Math.floor(r()*p.length),1)[0]);return o}
+const newCode=()=>String(1000+Math.floor(Math.random()*9000));
+function full(k){const o=[];for(let i=0;i<KNOTS.length-1;i++){const a=KNOTS[i],b=KNOTS[i+1];for(let h=a;h<b;h++)o.push(k[i]+(k[i+1]-k[i])*(h-a)/(b-a))}o.push(k[k.length-1]);return o}
+const path=a=>a.map((v,h)=>(h?"L":"M")+X(h).toFixed(1)+" "+Y(v).toFixed(1)).join("");
+
+function svg(day,series,handles,anim){
+  let s=`<svg viewBox="0 0 ${W} ${H}" ${handles?'class="play" role="group"':'role="img"'} aria-label="Wind speed in knots by hour">`;
+  for(let v=0;v<=TOP;v+=5)s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-18}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+  for(let h=0;h<24;h+=SMALL?6:3)s+=`<text x="${X(h)}" y="${H-B+22}" text-anchor="middle">${String(h).padStart(2,"0")}:00</text>`;
+  for(let h=0;h<24;h+=3){const d=day.dir[h];if(d!=null)s+=`<g transform="translate(${X(h)} ${H-B+42}) rotate(${d+180})"><path d="M0 9V-8M-5 -2L0 -9L5 -2" fill="none" stroke="var(--mute)" stroke-width="2"/></g>`}
+  s+=`<text x="${W-R}" y="${H-6}" text-anchor="end">${SMALL?"Arrows: GFS wind, up is north":"Arrows: where the GFS wind blows to (up is north)"}</text><text x="${L}" y="${H-6}">${SMALL?"Knots":"Knots, local time"}</text>`;
+  for(const [k,a] of series)s+=`<path id="p-${k}" d="${path(a)}" pathLength="1" fill="none" stroke="${COL[k]}" stroke-width="${k=="obs"?4.5:3.5}" stroke-linejoin="round" class="${anim&&(k=="obs"||k=="ml")?"reveal":""}"/>`;
+  if(handles)KNOTS.forEach((h,i)=>s+=`<circle class="handle" data-i="${i}" cx="${X(h)}" cy="${Y(you[i])}" r="11" tabindex="0" role="slider" aria-label="Your wind at ${h}:00" aria-valuemin="0" aria-valuemax="${TOP}" aria-valuenow="${you[i].toFixed(1)}"/>`);
+  return s+"</svg>"}
+const legend=ks=>ks.map(k=>`<span><i style="background:${COL[k]}"></i>${NAME[k]}</span>`).join("");
+function scores(o){const m=Math.min(...Object.values(o).map(v=>+v.toFixed(1)));return Object.entries(o).map(([k,v])=>`<div class="score ${+v.toFixed(1)==m?"win":""}"><small><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${COL[k]};margin-right:6px"></i>${NAME[k]}</small><b>${v.toFixed(1)} kn</b><small>${+v.toFixed(1)==m?"best, average error":"average error"}</small></div>`).join("")}
+
+function setK(i,v){you[i]=Math.max(0,Math.min(TOP,v));const c=document.querySelector(`.handle[data-i="${i}"]`);c.setAttribute("cy",Y(you[i]));c.setAttribute("aria-valuenow",you[i].toFixed(1));$("p-you").setAttribute("d",path(full(you)))}
+function wire(){
+  const el=$("chart").firstElementChild;let on=false;
+  const move=e=>{const b=el.getBoundingClientRect(),x=(e.clientX-b.left)*W/b.width,y=(e.clientY-b.top)*H/b.height;
+    let i=0;KNOTS.forEach((h,j)=>{if(Math.abs(X(h)-x)<Math.abs(X(KNOTS[i])-x))i=j});setK(i,(1-(y-T)/(H-T-B))*TOP)};
+  el.onpointerdown=e=>{on=true;el.setPointerCapture(e.pointerId);move(e)};
+  el.onpointermove=e=>{if(on)move(e)};el.onpointerup=el.onpointercancel=()=>{on=false};
+  el.onkeydown=e=>{const i=e.target.dataset?.i,s={ArrowUp:.5,ArrowRight:.5,ArrowDown:-.5,ArrowLeft:-.5,PageUp:3,PageDown:-3}[e.key];if(i!=null&&s){e.preventDefault();setK(+i,you[i]+s)}}}
+
+function show(id){for(const s of ["intro","game","end","explore"])$(s).hidden=s!=id;$("tPlay").setAttribute("aria-pressed",id!="explore");$("tExplore").setAttribute("aria-pressed",id=="explore")}
+let playView="intro";
+function start(c){code=/^\d{1,6}$/.test(c)?c:newCode();$("code").value=code;days=draw5(code);round=0;log=[];playView="game";show("game");deal()}
+function deal(){
+  const d=DAYS[days[round]];locked=false;you=KNOTS.map(h=>d.gfs[h]);
+  $("title").textContent=nice(days[round]);$("round").textContent=`Day ${round+1} of ${ROUNDS}, game code ${code}`;
+  $("msg").textContent=round?"Where was the wind really?":"Your line starts on top of the GFS forecast. Drag it up or down, anywhere on the chart.";
+  $("chart").innerHTML=svg(d,[["gfs",d.gfs],["you",full(you)]],true);wire();
+  $("legend").innerHTML=legend(["gfs","you"]);$("scores").hidden=true;$("go").textContent="Lock it in";$("reset").hidden=false}
+function lock(){
+  const d=DAYS[days[round]],y=full(you),s={you:mae(y,d.obs),gfs:mae(d.gfs,d.obs),ml:mae(d.ml,d.obs)};locked=true;log.push({day:days[round],...s});
+  $("chart").innerHTML=svg(d,[["gfs",d.gfs],["you",y],["ml",d.ml],["obs",d.obs]],false,true);
+  $("legend").innerHTML=legend(["obs","you","gfs","ml"]);$("scores").innerHTML=scores(s);$("scores").hidden=false;
+  const r=k=>+s[k].toFixed(1);
+  $("msg").textContent=r("you")<r("ml")&&r("you")<r("gfs")?"You beat both GFS and the model on this day.":r("you")<r("gfs")?"You beat GFS. The model was at least as close as you.":r("you")<r("ml")?"You beat the model, and GFS did not need much correcting.":"GFS and the model were both at least as close as you.";
+  $("reset").hidden=true;$("go").textContent=round==ROUNDS-1?"See the result":"Next day"}
+function finish(){
+  const t={};for(const k of ["you","gfs","ml"])t[k]=mean(log.map(r=>r[k]));const f=k=>t[k].toFixed(1),n=k=>+f(k);
+  playView="end";show("end");
+  $("verdict").textContent=n("you")<n("ml")?"You beat the model":n("you")==n("ml")?"You tied with the model":n("you")<n("gfs")?"You beat GFS, but not the model":"The model wins this one";
+  $("endText").textContent=`Your average error was ${f("you")} knots. GFS had ${f("gfs")} and the model ${f("ml")}. Over the whole test year GFS averages 4.4 and the model 2.3.`;
+  const cell=(r,k)=>`<td class="${+r[k].toFixed(1)==Math.min(...["you","gfs","ml"].map(q=>+r[q].toFixed(1)))?"win":""}">${r[k].toFixed(1)}</td>`;
+  $("table").innerHTML=`<tr><th>Average error (kn), game code ${code}</th><th>You</th><th>GFS</th><th>Model</th></tr>`+log.map(r=>`<tr><td>${nice(r.day)}</td>${cell(r,"you")}${cell(r,"gfs")}${cell(r,"ml")}</tr>`).join("")+`<tr><td><b>Five days</b></td>${cell(t,"you")}${cell(t,"gfs")}${cell(t,"ml")}</tr>`}
+
+function explore(d){const g=DAYS[d];$("day").value=d;$("xTitle").textContent=nice(d);$("xInfo").textContent=`${DATES.indexOf(d)+1} of ${DATES.length} test days`;
+  $("xChart").innerHTML=svg(g,[["gfs",g.gfs],["ml",g.ml],["obs",g.obs]]);$("xLegend").innerHTML=legend(["obs","gfs","ml"]);$("xScores").innerHTML=scores({gfs:mae(g.gfs,g.obs),ml:mae(g.ml,g.obs)})}
+const step=n=>explore(DATES[(DATES.indexOf($("day").value)+n+DATES.length)%DATES.length]);
+
+$("day").innerHTML=DATES.map(d=>`<option>${d}</option>`).join("");
+$("code").value=new URLSearchParams(location.search).get("code")?.replace(/\D/g,"").slice(0,6)||newCode();
+$("start").onclick=()=>start($("code").value);$("reset").onclick=()=>deal();
+$("go").onclick=()=>{if(!locked)lock();else if(++round<ROUNDS)deal();else finish()};
+$("again").onclick=()=>start(newCode());$("same").onclick=()=>start(code);
+$("tPlay").onclick=()=>show(playView);$("tExplore").onclick=()=>{show("explore");explore($("day").value)};
+$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);$("rand").onclick=()=>explore(DATES[Math.floor(Math.random()*DATES.length)]);
+</script>
+</body>
+</html>

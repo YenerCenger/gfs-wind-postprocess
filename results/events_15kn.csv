@@ -1,0 +1,10 @@
+model,hit_rate,false_alarm_ratio,csi
+Raw GFS,0.0748,0.3699,0.0717
+Constant bias,0.2299,0.4053,0.1988
+Monthly bias,0.2852,0.3693,0.2444
+Linear regression,0.4008,0.2712,0.3487
+HistGB,0.5249,0.2661,0.441
+HistGB + 12 h history,0.5634,0.2493,0.4746
+MLP,0.573,0.2812,0.4677
+"LSTM, target hour only",0.5441,0.2706,0.4527
+"LSTM, 12 h history",0.6117,0.296,0.4861
